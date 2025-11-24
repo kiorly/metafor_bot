@@ -1,0 +1,25 @@
+openapi: 3.0.0
+info:
+  title: Telegram Webhook → Workflows
+  version: 1.0.0
+servers:
+- url: https://d5dmrnk5lb38ubfnto9n.a6hc9vya.apigw.yandexcloud.net
+paths:
+  /handle:
+    post:
+      x-yc-apigateway-integration:
+        type: http
+        method: POST
+        service_account_id: aje8gjbtiff6d1e8efm1  # сервисный аккаунт sa-apigw
+        url: https://serverless-workflows.api.cloud.yandex.net/workflows/v1/execution/start
+      requestBody:
+        description: Telegram update passthrough to Workflows
+        content:
+          application/json:
+            schema:
+              x-yc-schema-mapping:
+                type: static
+                template:
+                  workflowId: dfqdsd3i73h8lnjlst44 
+                  input:
+                    inputJson: ${.|tojson}  # весь апдейт Telegram как input

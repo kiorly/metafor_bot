@@ -1,0 +1,103 @@
+yawl: '0.1'
+start: do_work
+steps:
+  do_work:
+    parallel:
+      branches:
+        send_typing_action:
+          start: send_typing_action
+          steps:
+            send_typing_action:
+              httpCall:
+                url: >-
+                  https://api.telegram.org/bot\(lockboxPayload("e6qviove83h7rgjtut3i";
+                  "token"))/sendChatAction
+                method: POST
+                headers:
+                  Content-Type: application/json
+                body: |
+                  \({
+                    chat_id: .input.message.chat.id,
+                    action: "typing"
+                  })
+        handle_update:
+          start: get_history
+          steps:
+            get_history:
+              objectStorage:
+                bucket: metafor-bucket
+                object: history/\(.input.message.chat.id).json
+                get:
+                  contentType: JSON
+                output: '\({history: .Content})'
+                next: call_ai
+                catch:
+                  - errorList:
+                      - STEP_INVALID_ARGUMENT
+                    errorListMode: INCLUDE
+                    output: '\({history: []})'
+                    next: call_ai
+            call_ai:
+              aiAgent:
+                agentConfig:
+                  role: Ты психолог который помогает справиться с эмоциями
+                  goal: >-
+                    Запросить у пользователя его текущее эмоциональное
+                    состояние. В ответ на сообщение с эмоциональным состоянием.
+                    Поддержать пользователя ответив ему описанием метафорической
+                    карты текстом, Без слов "метафорическая карта", без
+                    вступительных слов, только описание. которая бы придавала
+                    позитива человеку в его текущей моциональной ситуации, уложи
+                    текст вровно в 500 символов, оставь только описание, без
+                    вводных слов, чтобы можно было передать его в YandexArt и
+                    сопроводить ответ картинкой Если в последнем сообщении
+                    описание эмоций то отрпавляем описание, если нет то
+                    запрашиваем эмоциональное состояние.
+                  backstory: >-
+                    История предыдущего общения (формат JSON-массив объектов
+                    {role,message}): "\(.history)"
+                  model:
+                    name: yandexgpt
+                tasks:
+                  - description: \(.input.message.text)
+                    result: Ответ в только текст без разметки для отправки в Telegram.
+                output: '\({reply: .Result})'
+                next: generate_image
+            generate_image:
+              httpCall:
+                url: https://functions.yandexcloud.net/d4eihj6b2t43b9ebs871
+                method: POST
+                body: |-
+                  \({
+                      "params": {
+                          "text": .reply,
+                          "token": lockboxPayload("e6qviove83h7rgjtut3i"; "token"),
+                          "reply_message_id": .input.message.message_id,
+                          "chat_id":  .input.message.chat.id
+                      }
+                  })
+                query:
+                  integration: raw
+                useServiceAccount: true
+                retryPolicy:
+                  errorList:
+                    - ALL
+                  errorListMode: INCLUDE
+                  retryCount: 3
+                output: '\({"image": .})'
+                next: save_history
+              description: ''
+            save_history:
+              objectStorage:
+                bucket: metafor-bucket
+                object: history/\(.input.message.chat.id).json
+                put:
+                  contentType: JSON
+                  content: |-
+                    \(
+                      .history +
+                      [
+                        {role:"user", message:.input.message.text},
+                        {role:"assistant", message:.reply}
+                      ]
+                    )
